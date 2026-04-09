@@ -10,6 +10,9 @@
 * Notes:
 * - packets being sent describe the data used in the Jumper Cable Toy Car interactive at the Auto Shop at MONC
 */
+
+#include "../lib/CommPacket.h"
+
 #define RS485 Serial1
 #define RS485_RX 20   // ESP32C3 RX <-- SP3485 TX-O
 #define RS485_TX 21   // ESP32C3 TX --> SP3485 RX-I
@@ -28,16 +31,6 @@ volatile unsigned long lastInterruptTime = 0;
 
 uint8_t packetCounter = 0;
 
-// force packing to avoid struct padding
-struct __attribute__((packed)) WallStatusPacket {
-  uint8_t START1;
-  uint8_t START2;
-  uint8_t BAT_ID;
-  uint8_t NEG_STATE;
-  uint8_t POS_STATE;
-  uint8_t CHK;
-};
-
 // define your 4 test packets
 WallStatusPacket dummyPackets[4] = {
   { 0xAA, 0x55, 0, 0, 0, 0 },  // No connection
@@ -54,17 +47,9 @@ void handleButtonPress() {
   }
 }
 
-uint8_t calculateChecksum(const WallStatusPacket &pkt) {
-  uint8_t sum = 0;
-  sum ^= pkt.BAT_ID;
-  sum ^= pkt.NEG_STATE;
-  sum ^= pkt.POS_STATE;
-  return sum;
-}
-
 void sendPacketByCounter(uint8_t packetIndex) {
   // calc checksum
-  dummyPackets[packetIndex].CHK = calculateChecksum(dummyPackets[packetIndex]);
+  dummyPackets[packetIndex].CHK = xorChecksum(dummyPackets[packetIndex]);
   digitalWrite(LED_PIN, HIGH);
   RS485.write((uint8_t *)&dummyPackets[packetIndex], sizeof(WallStatusPacket));
   RS485.flush();

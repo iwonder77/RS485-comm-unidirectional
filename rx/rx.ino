@@ -11,6 +11,8 @@
 * - packets being received describe the data used in the Jumper Cable Toy Car interactive at the Auto Shop at MONC
 */
 
+#include "../lib/CommPacket.h"
+
 #define RS485 Serial1
 #define RS485_RX 20   // ESP32C3 RX <-- SP3485 TX-O
 #define RS485_TX 21   // ESP32C3 TX --> SP3485 RX-I
@@ -21,16 +23,6 @@
 
 #define LED_PIN 7
 
-// force packing to avoid struct padding
-struct __attribute__((packed)) WallStatusPacket {
-  uint8_t START1;
-  uint8_t START2;
-  uint8_t BAT_ID;
-  uint8_t NEG_STATE;
-  uint8_t POS_STATE;
-  uint8_t CHK;
-};
-
 enum RxState { WAIT_START1,
                WAIT_START2,
                READ_DATA };
@@ -39,19 +31,11 @@ RxState packetState = WAIT_START1;
 uint8_t buffer[sizeof(WallStatusPacket)];
 uint8_t packetIndex = 0;
 
-uint8_t calculateChecksum(const WallStatusPacket &pkt) {
-  uint8_t sum = 0;
-  sum ^= pkt.BAT_ID;
-  sum ^= pkt.NEG_STATE;
-  sum ^= pkt.POS_STATE;
-  return sum;
-}
-
 bool validateChecksum(const uint8_t *buf) {
   WallStatusPacket pkt;
   memcpy(&pkt, buf, sizeof(WallStatusPacket));
 
-  uint8_t sum = calculateChecksum(pkt);
+  uint8_t sum = xorChecksum(pkt);
   if (sum != pkt.CHK) {
     Serial.print("Checksum mismatch. Expected: 0x");
     Serial.print(sum, HEX);
