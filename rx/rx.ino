@@ -1,7 +1,7 @@
 #define RS485 Serial1
-#define RS485_RX 20  // to RS485 receive (RO) Pin (RO: Receive Out)
-#define RS485_TX 21  // to RS485 transmit (DI) Pin (DI: Data In)
-#define RS485_IO 10  // RS485 transmit/receive status (RE/DE) Pin (RE/DE: receive/data enable - these two are common together)
+#define RS485_RX 20   // ESP32C3 RX <-- SP3485 TX-O
+#define RS485_TX 21   // ESP32C3 TX --> SP3485 RX-I
+#define RS485_RTS 10  // ESP32C3 GPIO10 --> SP3485 RTS (transmit enable pin)
 #define RS485_TRANSMIT HIGH
 #define RS485_RECEIVE LOW
 #define BAUD_RATE 9600
@@ -65,14 +65,14 @@ void processPacket(const uint8_t *buf) {
 void setup() {
   Serial.begin(9600);
 
-  pinMode(RS485_IO, OUTPUT);
+  pinMode(RS485_RTS, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
 
   // start with LED off; it pulses high when a valid packet is received
   digitalWrite(LED_PIN, LOW);
 
   // set RS485 device to RECEIVE mode at startup (this sketch never transmits)
-  digitalWrite(RS485_IO, RS485_RECEIVE);
+  digitalWrite(RS485_RTS, RS485_RECEIVE);
 
   // set the baud rate
   // the longer the wire the slower you should set the transmission rate
