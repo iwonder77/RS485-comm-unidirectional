@@ -5,16 +5,15 @@
 #define BAUD_RATE 9600
 
 #define LED_PIN 13
-#define OUT1 2
-#define OUT2 3
-#define OUT3 4
 
 struct __attribute__((packed)) WallStatusPacket {
   uint8_t START1;
   uint8_t START2;
   uint8_t BAT_ID;
-  uint8_t NEG_STATE;
-  uint8_t POS_STATE;
+  uint8_t NEG_PRESENT;  // 0 = absent, 1 = present
+  uint8_t NEG_STATE;    // 0 = wrong polarity, 1 = correct
+  uint8_t POS_PRESENT;  // 0 = absent, 1 = present
+  uint8_t POS_STATE;    // 0 = wrong polarity, 1 = correct
   uint8_t CHK;
 };
 
@@ -24,7 +23,7 @@ enum RxState { WAIT_START1,
 RxState packetState = WAIT_START1;
 
 uint8_t buffer[sizeof(WallStatusPacket)];
-uint8_t index = 0;
+uint8_t packetIndex = 0;
 uint32_t out1Timer = 0;
 uint32_t out2Timer = 0;
 uint32_t out3Timer = 0;
@@ -36,7 +35,9 @@ bool validateChecksum(const uint8_t* buffer, uint8_t length) {
 
   uint8_t sum = 0;
   sum ^= pkt.BAT_ID;
+  sum ^= pkt.NEG_PRESENT;
   sum ^= pkt.NEG_STATE;
+  sum ^= pkt.POS_PRESENT;
   sum ^= pkt.POS_STATE;
 
   if (sum != pkt.CHK) {
@@ -56,27 +57,14 @@ void processPacket(const uint8_t* buffer) {
 
   Serial.print("Valid Packet Received -> BAT:");
   Serial.print(pkt.BAT_ID);
+  Serial.print(", NEG_PRESENT: ");
+  Serial.print(pkt.NEG_PRESENT);
   Serial.print(", NEG_STATE: ");
   Serial.print(pkt.NEG_STATE);
+  Serial.print(", POS_PRESENT: ");
+  Serial.print(pkt.POS_PRESENT);
   Serial.print(", POS_STATE: ");
   Serial.println(pkt.POS_STATE);
-
-  switch (pkt.BAT_ID) {
-    case 1:
-      digitalWrite(OUT1, HIGH);
-      out1Timer = millis();
-      break;
-    case 2:
-      digitalWrite(OUT2, HIGH);
-      out2Timer = millis();
-      break;
-    case 3:
-      digitalWrite(OUT3, HIGH);
-      out3Timer = millis();
-      break;
-    default:
-      break;
-  }
 }
 
 // ========== SETUP ===========
@@ -85,15 +73,9 @@ void setup() {
 
   pinMode(RS485_IO, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
-  pinMode(OUT1, OUTPUT);
-  pinMode(OUT2, OUTPUT);
-  pinMode(OUT3, OUTPUT);
 
   // ensure onboard led is on
   digitalWrite(LED_PIN, LOW);
-  digitalWrite(OUT1, LOW);
-  digitalWrite(OUT2, LOW);
-  digitalWrite(OUT3, LOW);
 
   // set RS485 device to start in RECEIVE mode
   digitalWrite(RS485_IO, RS485_RECEIVE);
@@ -119,10 +101,10 @@ void loop() {
         if (byteIn == 0xAA) {
           // first header byte valid, store and proceed to wait for second header byte
           buffer[0] = byteIn;
-          index = 1;
+          packetIndex = 1;
           packetState = WAIT_START2;
         } else {
-          index = 0;
+          packetIndex = 0;
         }
         break;
 
@@ -130,18 +112,18 @@ void loop() {
         if (byteIn == 0x55) {
           // all header bytes valid, store and proceed to read packet data
           buffer[1] = byteIn;
-          index++;
+          packetIndex++;
           packetState = READ_DATA;
         } else {
           packetState = WAIT_START1;
-          index = 0;
+          packetIndex = 0;
         }
         break;
 
       case READ_DATA:
-        buffer[index] = byteIn;
-        index++;
-        if (index >= sizeof(WallStatusPacket)) {
+        buffer[packetIndex] = byteIn;
+        packetIndex++;
+        if (packetIndex >= sizeof(WallStatusPacket)) {
           // complete packet received, now validate and process data
           if (validateChecksum(buffer, sizeof(WallStatusPacket))) {
             processPacket(buffer);
@@ -153,19 +135,9 @@ void loop() {
           }
           // reset state for next packet
           packetState = WAIT_START1;  // ready to read again
-          index = 0;
+          packetIndex = 0;
         }
         break;
     }
-  }
-  // Turn off outputs after pulseDuration
-  if (digitalRead(OUT1) == HIGH && millis() - out1Timer > pulseDuration) {
-    digitalWrite(OUT1, LOW);
-  }
-  if (digitalRead(OUT2) == HIGH && millis() - out2Timer > pulseDuration) {
-    digitalWrite(OUT2, LOW);
-  }
-  if (digitalRead(OUT3) == HIGH && millis() - out3Timer > pulseDuration) {
-    digitalWrite(OUT3, LOW);
   }
 }
