@@ -1,3 +1,16 @@
+/**
+* Interactive: NA
+* File: rx.ino
+* Description: Receiver sketch of the unidirectional RS-485 communication between two microcontrollers
+*
+* Author: Isai Sanchez
+* Date: 8-29-25
+* Hardware: Sparkfun's SP3485 based RS485 transceiver breakout
+*
+* Notes:
+* - packets being received describe the data used in the Jumper Cable Toy Car interactive at the Auto Shop at MONC
+*/
+
 #define RS485 Serial1
 #define RS485_RX 20   // ESP32C3 RX <-- SP3485 TX-O
 #define RS485_TX 21   // ESP32C3 TX --> SP3485 RX-I
