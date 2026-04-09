@@ -1,24 +1,20 @@
-#include <SoftwareSerial.h>
-
-#define RS485_IO 5  // RS485 transmit/receive status (RE/DE) Pin (RE/DE: receive/data enable - these two are common together)
-#define RS485_RX 6  // RS485 receive (RO) Pin (RO: Receive Out)
-#define RS485_TX 7  // RS456 transmit (DI) Pin (DI: Data In)
-
+#define RS485 Serial1
+#define RS485_RX 20  // to RS485 receive (RO) Pin (RO: Receive Out)
+#define RS485_TX 21  // to RS485 transmit (DI) Pin (DI: Data In)
+#define RS485_IO 10  // RS485 transmit/receive status (RE/DE) Pin (RE/DE: receive/data enable - these two are common together)
 #define RS485_TRANSMIT HIGH
 #define RS485_RECEIVE LOW
-#define LED_PIN 13
 #define BAUD_RATE 9600
 
-const int buttonPin = 2;
+#define BUTTON_PIN 8
+#define LED_PIN 7
+
 const unsigned long debounceDelay = 60;
 
 volatile bool buttonPressed = false;
 volatile unsigned long lastInterruptTime = 0;
 
 uint8_t packetCounter = 0;
-
-// RS485 object instance
-SoftwareSerial RS485(RS485_RX, RS485_TX);
 
 // force packing to avoid struct padding
 struct __attribute__((packed)) WallStatusPacket {
@@ -30,7 +26,7 @@ struct __attribute__((packed)) WallStatusPacket {
   uint8_t CHK;
 };
 
-// Define your 4 test packets
+// define your 4 test packets
 WallStatusPacket dummyPackets[4] = {
   { 0xAA, 0x55, 0, 0, 0, 0 },  // No connection
   { 0xAA, 0x55, 1, 1, 1, 0 },  // 6V battery
@@ -70,11 +66,11 @@ void setup() {
   pinMode(RS485_IO, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
 
-  pinMode(buttonPin, INPUT);
-  attachInterrupt(digitalPinToInterrupt(buttonPin), handleButtonPress, RISING);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), handleButtonPress, FALLING);
 
-  // ensure onboard led is on
-  digitalWrite(LED_PIN, HIGH);
+  // start with LED off; it pulses high while a packet is being transmitted
+  digitalWrite(LED_PIN, LOW);
 
   // set RS485 device to TRANSMIT mode at startup
   digitalWrite(RS485_IO, RS485_TRANSMIT);
@@ -83,7 +79,7 @@ void setup() {
   // the longer the wire the slower you should set the transmission rate
   // anything here (300, 1200, 2400, 14400, 19200, etc) MUST BE THE SAME
   // AS THE SENDER UNIT
-  RS485.begin(BAUD_RATE);
+  RS485.begin(BAUD_RATE, SERIAL_8N1, RS485_RX, RS485_TX);
 
   Serial.println("Sender ready");
 }

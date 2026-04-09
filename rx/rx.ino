@@ -1,68 +1,62 @@
-#define RS485_IO 5  // RS485 transmit/receive status (RE/DE) Pin (RE/DE: receive/data enable - these two are common together)
-
+#define RS485 Serial1
+#define RS485_RX 20  // to RS485 receive (RO) Pin (RO: Receive Out)
+#define RS485_TX 21  // to RS485 transmit (DI) Pin (DI: Data In)
+#define RS485_IO 10  // RS485 transmit/receive status (RE/DE) Pin (RE/DE: receive/data enable - these two are common together)
 #define RS485_TRANSMIT HIGH
 #define RS485_RECEIVE LOW
 #define BAUD_RATE 9600
 
-#define LED_PIN 13
+#define LED_PIN 7
 
+// force packing to avoid struct padding
 struct __attribute__((packed)) WallStatusPacket {
   uint8_t START1;
   uint8_t START2;
   uint8_t BAT_ID;
-  uint8_t NEG_PRESENT;  // 0 = absent, 1 = present
-  uint8_t NEG_STATE;    // 0 = wrong polarity, 1 = correct
-  uint8_t POS_PRESENT;  // 0 = absent, 1 = present
-  uint8_t POS_STATE;    // 0 = wrong polarity, 1 = correct
+  uint8_t NEG_STATE;
+  uint8_t POS_STATE;
   uint8_t CHK;
 };
 
 enum RxState { WAIT_START1,
                WAIT_START2,
                READ_DATA };
-RxState packetState = WAIT_START1;
 
+RxState packetState = WAIT_START1;
 uint8_t buffer[sizeof(WallStatusPacket)];
 uint8_t packetIndex = 0;
-uint32_t out1Timer = 0;
-uint32_t out2Timer = 0;
-uint32_t out3Timer = 0;
-const uint16_t pulseDuration = 200;
 
-bool validateChecksum(const uint8_t* buffer, uint8_t length) {
-  WallStatusPacket pkt;
-  memcpy(&pkt, buffer, sizeof(WallStatusPacket));
-
+uint8_t calculateChecksum(const WallStatusPacket &pkt) {
   uint8_t sum = 0;
   sum ^= pkt.BAT_ID;
-  sum ^= pkt.NEG_PRESENT;
   sum ^= pkt.NEG_STATE;
-  sum ^= pkt.POS_PRESENT;
   sum ^= pkt.POS_STATE;
+  return sum;
+}
 
+bool validateChecksum(const uint8_t *buf) {
+  WallStatusPacket pkt;
+  memcpy(&pkt, buf, sizeof(WallStatusPacket));
+
+  uint8_t sum = calculateChecksum(pkt);
   if (sum != pkt.CHK) {
-    Serial.print("Checksum mismatch. Expected: ");
+    Serial.print("Checksum mismatch. Expected: 0x");
     Serial.print(sum, HEX);
-    Serial.print(", Got: ");
+    Serial.print(", Got: 0x");
     Serial.println(pkt.CHK, HEX);
     return false;
   }
-
-  return sum == pkt.CHK;
+  return true;
 }
 
-void processPacket(const uint8_t* buffer) {
-  WallStatusPacket pkt = { 0 };
-  memcpy(&pkt, buffer, sizeof(WallStatusPacket));
+void processPacket(const uint8_t *buf) {
+  WallStatusPacket pkt;
+  memcpy(&pkt, buf, sizeof(WallStatusPacket));
 
-  Serial.print("Valid Packet Received -> BAT:");
+  Serial.print("Valid Packet Received -> BAT_ID: ");
   Serial.print(pkt.BAT_ID);
-  Serial.print(", NEG_PRESENT: ");
-  Serial.print(pkt.NEG_PRESENT);
   Serial.print(", NEG_STATE: ");
   Serial.print(pkt.NEG_STATE);
-  Serial.print(", POS_PRESENT: ");
-  Serial.print(pkt.POS_PRESENT);
   Serial.print(", POS_STATE: ");
   Serial.println(pkt.POS_STATE);
 }
@@ -74,32 +68,32 @@ void setup() {
   pinMode(RS485_IO, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
 
-  // ensure onboard led is on
+  // start with LED off; it pulses high when a valid packet is received
   digitalWrite(LED_PIN, LOW);
 
-  // set RS485 device to start in RECEIVE mode
+  // set RS485 device to RECEIVE mode at startup (this sketch never transmits)
   digitalWrite(RS485_IO, RS485_RECEIVE);
 
   // set the baud rate
   // the longer the wire the slower you should set the transmission rate
   // anything here (300, 1200, 2400, 14400, 19200, etc) MUST BE THE SAME
   // AS THE SENDER UNIT
-  Serial1.begin(BAUD_RATE);
+  RS485.begin(BAUD_RATE, SERIAL_8N1, RS485_RX, RS485_TX);
 
   Serial.println("RS485 Receiver Ready");
 }
 
-// ========== LOOP =========
+// ========== LOOP ==========
 void loop() {
   // look for something on the serial pin
-  if (Serial1.available()) {
+  while (RS485.available()) {
     // read the incoming byte
-    uint8_t byteIn = Serial1.read();
+    uint8_t byteIn = RS485.read();
 
     switch (packetState) {
       case WAIT_START1:
         if (byteIn == 0xAA) {
-          // first header byte valid, store and proceed to wait for second header byte
+          // first header byte valid, store and wait for second header byte
           buffer[0] = byteIn;
           packetIndex = 1;
           packetState = WAIT_START2;
@@ -110,22 +104,22 @@ void loop() {
 
       case WAIT_START2:
         if (byteIn == 0x55) {
-          // all header bytes valid, store and proceed to read packet data
+          // both header bytes valid, store and proceed to read packet data
           buffer[1] = byteIn;
-          packetIndex++;
+          packetIndex = 2;
           packetState = READ_DATA;
         } else {
+          // not a valid frame; restart sync
           packetState = WAIT_START1;
           packetIndex = 0;
         }
         break;
 
       case READ_DATA:
-        buffer[packetIndex] = byteIn;
-        packetIndex++;
+        buffer[packetIndex++] = byteIn;
         if (packetIndex >= sizeof(WallStatusPacket)) {
           // complete packet received, now validate and process data
-          if (validateChecksum(buffer, sizeof(WallStatusPacket))) {
+          if (validateChecksum(buffer)) {
             processPacket(buffer);
             digitalWrite(LED_PIN, HIGH);
             delay(50);
@@ -134,7 +128,7 @@ void loop() {
             Serial.println("Checksum failed");
           }
           // reset state for next packet
-          packetState = WAIT_START1;  // ready to read again
+          packetState = WAIT_START1;
           packetIndex = 0;
         }
         break;
