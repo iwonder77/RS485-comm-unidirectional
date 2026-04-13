@@ -1,17 +1,23 @@
 /**
 * Interactive: NA
 * File: tx.ino
-* Description: Transmitter sketch of the unidirectional RS-485 communication between two microcontrollers
+* Description: Transmitter sketch of the unidirectional RS-485 communication
+*              between two microcontrollers. Polls an MFRC522-family RFID
+*              reader over I2C; whenever a tag is detected and successfully
+*              read, the raw bytes from page 4 are framed into a
+*              TagDataPacket and shipped over RS-485.
 *
 * Author: Isai Sanchez
 * Date: 8-29-25
-* Hardware: Sparkfun's SP3485 based RS485 transceiver breakout
-*
-* Notes:
-* - packets being sent describe the data used in the Jumper Cable Toy Car interactive at the Auto Shop at MONC
+* Hardware: Sparkfun ESP32-C3 Pro Micro, Sparkfun SP3485 RS485 transceiver
+*           breakout, WS1850S / MFRC522-compatible I2C RFID reader
 */
 
-#include "../lib/CommPacket.h"
+#include <Wire.h>
+
+#include "src/CommPacket.h"
+#include "src/Config.h"
+#include "src/Reader.h"
 
 #define RS485 Serial1
 #define RS485_RX 20   // ESP32C3 RX <-- SP3485 TX-O
@@ -21,73 +27,68 @@
 #define RS485_RECEIVE LOW
 #define BAUD_RATE 9600
 
-#define BUTTON_PIN 8
 #define LED_PIN 7
 
-const unsigned long debounceDelay = 60;
+Reader reader("RFID", 0);
 
-volatile bool buttonPressed = false;
-volatile unsigned long lastInterruptTime = 0;
+uint32_t last_poll_ms = 0;
 
-uint8_t packetCounter = 0;
+void sendTagPacket(const uint8_t *data) {
+  TagDataPacket pkt;
+  pkt.START1 = 0xAA;
+  pkt.START2 = 0x55;
+  memcpy(pkt.data, data, TAG_DATA_LEN);
+  pkt.CHK = xorChecksum(pkt);
 
-// define your 4 test packets
-WallStatusPacket dummyPackets[4] = {
-  { 0xAA, 0x55, 0, 0, 0, 0 },  // No connection
-  { 0xAA, 0x55, 1, 1, 1, 0 },  // 6V battery
-  { 0xAA, 0x55, 2, 1, 1, 0 },  // 12V battery (correct)
-  { 0xAA, 0x55, 3, 1, 1, 0 }   // 16V battery
-};
-
-void handleButtonPress() {
-  unsigned long currentTime = millis();
-  if (currentTime - lastInterruptTime > debounceDelay) {
-    buttonPressed = true;
-    lastInterruptTime = currentTime;
-  }
-}
-
-void sendPacketByCounter(uint8_t packetIndex) {
-  // calc checksum
-  dummyPackets[packetIndex].CHK = xorChecksum(dummyPackets[packetIndex]);
   digitalWrite(LED_PIN, HIGH);
-  RS485.write((uint8_t *)&dummyPackets[packetIndex], sizeof(WallStatusPacket));
+  RS485.write((uint8_t *)&pkt, sizeof(pkt));
   RS485.flush();
   digitalWrite(LED_PIN, LOW);
+
+  Serial.print("Sent packet, data: ");
+  for (uint8_t i = 0; i < TAG_DATA_LEN; i++) {
+    if (pkt.data[i] < 0x10) Serial.print('0');
+    Serial.print(pkt.data[i], HEX);
+    Serial.print(' ');
+  }
+  Serial.println();
 }
 
 // ========== SETUP ===========
 void setup() {
   Serial.begin(9600);
+  Wire.begin();
 
   pinMode(RS485_RTS, OUTPUT);
   pinMode(LED_PIN, OUTPUT);
 
-  pinMode(BUTTON_PIN, INPUT_PULLUP);
-  attachInterrupt(digitalPinToInterrupt(BUTTON_PIN), handleButtonPress, FALLING);
-
   // start with LED off; it pulses high while a packet is being transmitted
   digitalWrite(LED_PIN, LOW);
 
-  // set RS485 device to TRANSMIT mode at startup
+  // set RS485 device to TRANSMIT mode at startup (unidirectional link)
   digitalWrite(RS485_RTS, RS485_TRANSMIT);
 
   // set the baud rate
   // the longer the wire the slower you should set the transmission rate
   // anything here (300, 1200, 2400, 14400, 19200, etc) MUST BE THE SAME
-  // AS THE SENDER UNIT
+  // AS THE RECEIVER UNIT
   RS485.begin(BAUD_RATE, SERIAL_8N1, RS485_RX, RS485_TX);
 
-  Serial.println("Sender ready");
+  reader.init();
+
+  Serial.println("TX ready");
 }
 
 // ========== LOOP ==========
 void loop() {
-  if (buttonPressed) {
-    buttonPressed = false;
-    sendPacketByCounter(packetCounter);
-    packetCounter = (packetCounter + 1) % 4;
+  uint32_t now = millis();
+  if (now - last_poll_ms >= config::POLL_INTERVAL_MS) {
+    last_poll_ms = now;
+    reader.update();
+
+    if (reader.hasNewData()) {
+      sendTagPacket(reader.getData());
+      reader.clearNewData();
+    }
   }
-  // inter-packet delay
-  delay(10);
 }

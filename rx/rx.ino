@@ -1,22 +1,22 @@
 /**
 * Interactive: NA
 * File: rx.ino
-* Description: Receiver sketch of the unidirectional RS-485 communication between two microcontrollers
+* Description: Receiver sketch of the unidirectional RS-485 communication
+*              between two microcontrollers. Parses incoming TagDataPacket
+*              frames and prints the raw RFID tag bytes to the serial monitor.
 *
 * Author: Isai Sanchez
 * Date: 8-29-25
-* Hardware: Sparkfun's SP3485 based RS485 transceiver breakout
-*
-* Notes:
-* - packets being received describe the data used in the Jumper Cable Toy Car interactive at the Auto Shop at MONC
+* Hardware: Sparkfun ESP32-C3 Pro Micro, Sparkfun SP3485 RS485 transceiver
+*           breakout
 */
 
-#include "../lib/CommPacket.h"
+#include "src/CommPacket.h"
 
 #define RS485 Serial1
-#define RS485_RX 20   // ESP32C3 RX <-- SP3485 TX-O
-#define RS485_TX 21   // ESP32C3 TX --> SP3485 RX-I
-#define RS485_RTS 10  // ESP32C3 GPIO10 --> SP3485 RTS (transmit enable pin)
+#define RS485_RX 20    // ESP32C3 RX <-- SP3485 TX-O
+#define RS485_TX 21    // ESP32C3 TX --> SP3485 RX-I
+#define RS485_RTS 10   // ESP32C3 GPIO10 --> SP3485 RTS (transmit enable pin)
 #define RS485_TRANSMIT HIGH
 #define RS485_RECEIVE LOW
 #define BAUD_RATE 9600
@@ -28,12 +28,12 @@ enum RxState { WAIT_START1,
                READ_DATA };
 
 RxState packetState = WAIT_START1;
-uint8_t buffer[sizeof(WallStatusPacket)];
+uint8_t buffer[sizeof(TagDataPacket)];
 uint8_t packetIndex = 0;
 
 bool validateChecksum(const uint8_t *buf) {
-  WallStatusPacket pkt;
-  memcpy(&pkt, buf, sizeof(WallStatusPacket));
+  TagDataPacket pkt;
+  memcpy(&pkt, buf, sizeof(TagDataPacket));
 
   uint8_t sum = xorChecksum(pkt);
   if (sum != pkt.CHK) {
@@ -47,15 +47,16 @@ bool validateChecksum(const uint8_t *buf) {
 }
 
 void processPacket(const uint8_t *buf) {
-  WallStatusPacket pkt;
-  memcpy(&pkt, buf, sizeof(WallStatusPacket));
+  TagDataPacket pkt;
+  memcpy(&pkt, buf, sizeof(TagDataPacket));
 
-  Serial.print("Valid Packet Received -> BAT_ID: ");
-  Serial.print(pkt.BAT_ID);
-  Serial.print(", NEG_STATE: ");
-  Serial.print(pkt.NEG_STATE);
-  Serial.print(", POS_STATE: ");
-  Serial.println(pkt.POS_STATE);
+  Serial.print("Valid Packet Received -> data: ");
+  for (uint8_t i = 0; i < TAG_DATA_LEN; i++) {
+    if (pkt.data[i] < 0x10) Serial.print('0');
+    Serial.print(pkt.data[i], HEX);
+    Serial.print(' ');
+  }
+  Serial.println();
 }
 
 // ========== SETUP ===========
@@ -114,7 +115,7 @@ void loop() {
 
       case READ_DATA:
         buffer[packetIndex++] = byteIn;
-        if (packetIndex >= sizeof(WallStatusPacket)) {
+        if (packetIndex >= sizeof(TagDataPacket)) {
           // complete packet received, now validate and process data
           if (validateChecksum(buffer)) {
             processPacket(buffer);

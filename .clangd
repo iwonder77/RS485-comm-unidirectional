@@ -1,0 +1,44 @@
+# .clangd
+#
+# Clangd configuration for Arduino ESP32C3 project.
+#
+# This provides fallback compile flags for files that don't appear in
+# compile_commands.json (e.g. shared library headers/sources in lib/).
+# Files that DO appear in compile_commands.json will use those flags instead.
+#
+# NOTE: Does NOT affect arduino-cli compilation. Only affects clangd LSP.
+
+CompileFlags:
+  Add:
+    - "-xc++"
+    - "-std=c++17"
+    - "-DARDUINO=10607"
+    - "-DARDUINO_ARCH_ESP32"
+    - "-DESP32=ESP32"
+    - "-DARDUINO_SPARKFUN_PRO_MICRO_ESP32C3"
+    - "-DF_CPU=160000000L"
+    # ESP32 Arduino core
+    - "-I/Users/isaisanchez/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/cores/esp32"
+    - "-I/Users/isaisanchez/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/variants/sparkfun_pro_micro_esp32c3"
+    # Wire library (I2C)
+    - "-I/Users/isaisanchez/Library/Arduino15/packages/esp32/hardware/esp32/3.3.7/libraries/Wire/src"
+    # MFRC522v2 library
+    - "-I/Users/isaisanchez/Documents/Arduino/libraries/RFID_MFRC522v2/src"
+    # Project shared libraries
+    - "-I."
+    - "-Wno-unknown-pragmas"
+  Remove:
+    # Remove RISC-V machine flags that clangd doesn't understand
+    - "-m*"
+    # Remove some GCC-specific flags
+    - "-f*"
+
+Diagnostics:
+  Suppress:
+    - "drv_unknown_argument"
+    # Suppress "file not found" errors that come from deep transitive
+    # includes in Arduino.h (e.g. <algorithm> pulled in from ESP-IDF headers
+    # that reference the RISC-V cross-toolchain's C++ stdlib, which clangd
+    # on macOS doesn't know about). Real missing project headers will still
+    # surface as downstream "unknown type" errors.
+    - "pp_file_not_found"
