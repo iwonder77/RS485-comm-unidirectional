@@ -24,6 +24,7 @@ void Reader::init() {
   Serial.println(" SUCCESS");
   reader_ok_ = true;
 
+  // initialize hardware instance
   reader_.PCD_Init();
 }
 
